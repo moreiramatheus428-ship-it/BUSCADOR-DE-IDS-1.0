@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BUSCADOR DE IDS</title>
+<meta name="theme-color" content="#0B1120">
+
+<!-- Única dependência externa: leitura/exportação de planilhas -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  color-scheme:dark;
+  --bg:#0A101C; --card:#111827; --line:#1F2A3D; --line2:#2D3B54;
+  --surf:#0C1424; --surf2:#162033; --surf3:#1C2A42;
+  --ink:#F1F5F9; --ink2:#94A3B8; --ink3:#64748B;
+  --brand:#2563EB; --brand-lo:rgba(59,130,246,.18); --brand-text:#93C5FD;
+  --g:#4ADE80; --g-lo:rgba(34,197,94,.14); --g-solid:#16A34A;
+  --r:#F87171; --r-lo:rgba(239,68,68,.14); --r-solid:#DC2626;
+  --a:#FBBF24; --a-lo:rgba(245,158,11,.14); --a-solid:#D97706;
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace;
+  --sans:Inter,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,select{font-family:inherit;font-size:inherit}
+.hidden{display:none!important}
+
+/* ── Botões e campos ── */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;border-radius:9px;padding:9px 16px;font-weight:600;font-size:13px;cursor:pointer;transition:background .15s,border-color .15s}
+.btn-primary{background:var(--brand);color:#fff}
+.btn-primary:hover{background:#1D4ED8}
+.btn-ghost{background:var(--surf2);color:var(--ink);border-color:var(--line2)}
+.btn-ghost:hover{background:var(--surf3)}
+.btn-danger{background:transparent;color:var(--r);border-color:rgba(248,113,113,.4)}
+.btn-danger:hover{background:var(--r-lo)}
+.field{width:100%;background:var(--surf);border:1px solid var(--line2);border-radius:9px;padding:9px 12px;color:var(--ink);outline:none}
+.field:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-lo)}
+
+/* ── Topo ── */
+#app{display:flex;flex-direction:column;height:100vh}
+.top{height:60px;flex-shrink:0;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 20px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:36px;height:36px;flex-shrink:0}
+.logo-svg{width:100%;height:100%;display:block}
+.brand b{display:block;font-size:15px;line-height:1.2;letter-spacing:.06em}
+.brand span{font-size:12px;color:var(--ink2)}
+.top-r{display:flex;align-items:center;gap:10px}
+.reader{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;background:var(--g-lo);color:var(--g)}
+.reader i{width:8px;height:8px;border-radius:50%;background:var(--g-solid)}
+.reader.busy{background:var(--a-lo);color:var(--a)}
+.reader.busy i{background:var(--a-solid)}
+.pill{display:flex;align-items:center;gap:6px;border:1px solid var(--line2);background:var(--surf2);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;color:var(--ink2);cursor:pointer}
+.pill:hover{background:var(--surf3)}
+.pill b{color:var(--ink)}
+
+/* ── Layout ── */
+.main{flex:1;min-height:0;display:grid;grid-template-columns:400px 1fr;gap:16px;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px}
+
+/* ── Cartão do leitor ── */
+.scan{display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.scan-main{flex:1;display:flex;flex-direction:column;justify-content:center;padding:24px;text-align:center;background:var(--card);color:var(--ink3);transition:background .15s,color .15s}
+.scan[data-state=ok] .scan-main{background:var(--g-solid);color:#fff}
+.scan[data-state=duplicate] .scan-main{background:var(--a-solid);color:#fff}
+.scan[data-state=missort] .scan-main{background:var(--r-solid);color:#fff}
+.scan[data-state=wrongzone] .scan-main{background:#9A3412;color:#fff}
+.scan-status{font-size:13px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:inherit}
+.scan[data-state=idle] .scan-status{color:var(--ink2)}
+.scan-id{font-family:var(--mono);font-size:30px;font-weight:700;margin:10px 0 20px;word-break:break-all;line-height:1.15}
+.scan-rl{font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.85}
+.scan-route{font-family:var(--mono);font-size:46px;font-weight:800;line-height:1.1;margin-top:4px;word-break:break-word}
+.scan-route.small{font-size:18px;font-weight:600}
+.scan-note{margin-top:16px;font-size:12px;opacity:.9;min-height:16px}
+.flash{animation:flash .35s ease-out}
+@keyframes flash{from{filter:brightness(1.35)}to{filter:brightness(1)}}
+.scan-mini{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px;border-top:1px solid var(--line);background:var(--card)}
+.mbox{border-radius:10px;padding:10px 12px}
+.mbox.g{background:var(--g-lo);color:var(--g)}
+.mbox.r{background:var(--r-lo);color:var(--r)}
+.mlab{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.mval{font-family:var(--mono);font-size:26px;font-weight:800;line-height:1.15}
+.mval small{font-size:13px;font-weight:600;opacity:.75}
+.progress{grid-column:1/-1;height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.progress i{display:block;height:100%;width:0;background:var(--g-solid);transition:width .25s}
+
+/* ── Painel ── */
+.panel{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.tabs{display:flex;gap:4px;padding:10px 12px;border-bottom:1px solid var(--line);flex-shrink:0;overflow-x:auto}
+.tab{border:0;background:transparent;padding:8px 14px;border-radius:8px;font-weight:600;font-size:13px;color:var(--ink2);cursor:pointer;white-space:nowrap}
+.tab:hover{background:var(--surf3)}
+.tab.active{background:var(--brand-lo);color:var(--brand-text)}
+.views{flex:1;min-height:0;display:flex;flex-direction:column;padding:18px}
+.view{display:none}
+.view.active{display:block;flex:1;min-height:0;overflow:auto}
+#view-listas.active{display:flex;flex-direction:column;overflow:hidden}
+h3.sec{font-size:12px;font-weight:700;color:var(--ink2);text-transform:uppercase;letter-spacing:.06em;margin:18px 0 8px}
+h3.sec:first-child{margin-top:0}
+.hint{font-size:12px;color:var(--ink2);line-height:1.5}
+
+/* Operação */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.drop{border:2px dashed var(--line2);border-radius:12px;padding:22px 16px;text-align:center;cursor:pointer;transition:all .15s}
+.drop:hover,.drop.over{border-color:var(--brand);background:var(--brand-lo)}
+.drop b{display:block;font-size:14px;margin-bottom:4px}
+.box{border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px;justify-content:center}
+.inline{display:flex;gap:8px}
+.listinfo{margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--surf);border:1px solid var(--line);font-size:13px;color:var(--ink2)}
+.listinfo b{color:var(--ink)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+
+/* Listas */
+.searchbar{margin-bottom:12px;flex-shrink:0;max-width:340px}
+.counters{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px;flex-shrink:0}
+.cnt{border-radius:12px;padding:14px 16px;border:1px solid var(--line)}
+.cnt .lab{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.cnt .val{font-family:var(--mono);font-size:36px;font-weight:800;line-height:1.1;margin:2px 0}
+.cnt .sub{font-size:12px;opacity:.85}
+.cnt.g{background:var(--g-lo);border-color:rgba(74,222,128,.3);color:var(--g)}
+.cnt.r{background:var(--r-lo);border-color:rgba(248,113,113,.3);color:var(--r)}
+.cnt.n{background:var(--surf);color:var(--ink2)}
+.bump{animation:bump .3s}
+@keyframes bump{50%{transform:scale(1.1)}}
+.cols{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.col{display:flex;flex-direction:column;min-height:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.col-h{padding:10px 14px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;display:flex;justify-content:space-between;border-bottom:1px solid var(--line)}
+.col-h.g{color:var(--g);background:rgba(34,197,94,.08)}
+.col-h.r{color:var(--r);background:rgba(239,68,68,.08)}
+.col-h.n{color:var(--ink2);background:var(--surf)}
+.col-b{flex:1;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:6px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;border-left:4px solid;font-size:13px}
+.row.g{background:var(--g-lo);border-color:var(--g-solid);color:#BBF7D0}
+.row.r{background:var(--r-lo);border-color:var(--r-solid);color:#FECACA}
+.row.n{background:var(--surf);border-color:var(--line2);color:var(--ink2)}
+.rid{font-family:var(--mono);font-weight:700;word-break:break-all}
+.rmeta{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.rroute{font-family:var(--mono);font-weight:700;font-size:12px;background:rgba(255,255,255,.1);border-radius:6px;padding:2px 8px}
+.rtime{font-size:11px;opacity:.7}
+.more,.empty{font-size:12px;color:var(--ink3);text-align:center;padding:10px}
+
+/* Dashboard */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:6px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--surf)}
+.kpi .l{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink2)}
+.kpi .v{font-family:var(--mono);font-size:26px;font-weight:800;margin-top:2px}
+.kpi.g .v{color:var(--g)} .kpi.r .v{color:var(--r)} .kpi.b .v{color:var(--brand-text)} .kpi.a .v{color:var(--a)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink2);padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:8px 10px;border-bottom:1px solid var(--line)}
+td.num,th.num{text-align:right;font-family:var(--mono)}
+.bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;min-width:90px}
+.bar i{display:block;height:100%;background:var(--brand)}
+.bar.done i{background:var(--g-solid)}
+
+/* Zonas */
+.zones{display:flex;flex-wrap:wrap;gap:8px}
+.check{display:flex;gap:10px;align-items:flex-start;margin-top:16px;font-size:13px;cursor:pointer}
+.check input{margin-top:3px}
+
+/* Log */
+.logbar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.logbar .field{max-width:240px}
+.lrow{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;font-size:13px}
+.lmeta{margin-left:auto;font-size:11px;color:var(--ink3);text-align:right}
+.st{font-size:10px;font-weight:700;padding:3px 8px;border-radius:5px;letter-spacing:.04em;white-space:nowrap}
+.st-ok{background:var(--g-lo);color:var(--g)}
+.st-duplicate{background:var(--a-lo);color:var(--a)}
+.st-missort{background:var(--r-lo);color:var(--r)}
+.st-wrongzone{background:rgba(249,115,22,.16);color:#FDBA74}
+
+/* Login */
+#login{position:fixed;inset:0;z-index:50;background:var(--bg);display:grid;place-items:center;padding:20px}
+.login-box{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:32px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.login-box .logo{margin:0 auto 14px;width:54px;height:54px}
+.login-box h2{letter-spacing:.06em}
+.login-box h2{font-size:20px}
+.login-box p{color:var(--ink2);font-size:13px;margin:4px 0 22px}
+.login-box .field{text-align:center;margin-bottom:10px}
+.login-box .btn{width:100%}
+
+/* Toast */
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);background:#1E293B;color:#F1F5F9;border:1px solid var(--line2);padding:11px 18px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:all .2s;z-index:100;max-width:90vw}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.err{background:#991B1B;border-color:#DC2626}
+
+@media (max-width:1000px){
+  body{overflow:auto}
+  #app{height:auto;min-height:100vh}
+  .main{grid-template-columns:1fr}
+  .scan-main{padding:20px}
+  .views{overflow:visible}
+  .view.active{overflow:visible}
+  #view-listas.active{overflow:visible}
+  .cols{grid-template-columns:1fr}
+  .col{max-height:320px}
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .two{grid-template-columns:1fr}
+  .counters{grid-template-columns:1fr}
+}
+@media (max-height:700px){
+  .scan-route{font-size:36px} .scan-id{font-size:24px;margin-bottom:12px} .scan-main{padding:14px}
+  .cnt .val{font-size:28px}
+}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login">
+  <div class="login-box">
+    <div class="logo"><svg class="logo-svg" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#2563EB"/><g stroke="#fff" stroke-linecap="round"><path d="M10 9v9" stroke-width="2.6"/><path d="M14.5 9v9" stroke-width="1.6"/><path d="M18.5 9v9" stroke-width="2.6"/><path d="M23 9v6" stroke-width="1.6"/><path d="M27 9v6" stroke-width="2.6"/><circle cx="21" cy="25" r="6.2" stroke-width="2.6" fill="#2563EB"/><path d="M25.6 29.6L31 35" stroke-width="3"/></g></svg></div>
+    <h2>BUSCADOR DE IDS</h2>
+    <p>Estação de Bipagem · Zebra DSS22</p>
+    <input id="op-input" class="field" type="text" placeholder="Nome do operador" autocomplete="off">
+    <button class="btn btn-primary" id="btn-login">Entrar</button>
+  </div>
+</div>
+
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <div class="logo"><svg class="logo-svg" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#2563EB"/><g stroke="#fff" stroke-linecap="round"><path d="M10 9v9" stroke-width="2.6"/><path d="M14.5 9v9" stroke-width="1.6"/><path d="M18.5 9v9" stroke-width="2.6"/><path d="M23 9v6" stroke-width="1.6"/><path d="M27 9v6" stroke-width="2.6"/><circle cx="21" cy="25" r="6.2" stroke-width="2.6" fill="#2563EB"/><path d="M25.6 29.6L31 35" stroke-width="3"/></g></svg></div>
+      <div><b>BUSCADOR DE IDS</b><span>Estação de Bipagem · Zebra DSS22</span></div>
+    </div>
+    <div class="top-r">
+      <div class="reader" id="reader"><i></i><span id="reader-txt">Leitor Zebra pronto</span></div>
+      <button class="pill" id="pill-zone" title="Trocar zona">Zona: <b id="top-zone">—</b></button>
+      <button class="pill" id="pill-op" title="Perfil">Operador: <b id="top-op">—</b></button>
+    </div>
+  </header>
+
+  <div class="main">
+    <!-- LEITOR -->
+    <section class="card scan" id="scan-card" data-state="idle">
+      <div class="scan-main" id="scan-main">
+        <div class="scan-status" id="scan-status">Aguardando bipagem</div>
+        <div class="scan-id" id="scan-id">—</div>
+        <div class="scan-rl">Rota</div>
+        <div class="scan-route" id="scan-route">—</div>
+        <div class="scan-note" id="scan-note">Use o leitor Zebra a qualquer momento.</div>
+      </div>
+      <div class="scan-mini">
+        <div class="mbox g"><div class="mlab">Na lista</div><div class="mval"><span id="m-in">0</span><small id="m-tot"></small></div></div>
+        <div class="mbox r"><div class="mlab">Fora da lista</div><div class="mval"><span id="m-out">0</span></div></div>
+        <div class="progress"><i id="m-bar"></i></div>
+      </div>
+    </section>
+
+    <!-- PAINEL -->
+    <section class="card panel">
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-tab="op">Operação</button>
+        <button class="tab" data-tab="listas">Listas</button>
+        <button class="tab" data-tab="zonas">Zonas</button>
+        <button class="tab" data-tab="dash">Dashboard</button>
+        <button class="tab" data-tab="log">Histórico</button>
+        <button class="tab" data-tab="perfil">Perfil</button>
+      </nav>
+
+      <div class="views">
+        <!-- OPERAÇÃO -->
+        <div class="view active" id="view-op">
+          <div class="two">
+            <div class="drop" id="drop">
+              <b>Carregar planilha</b>
+              <div class="hint">Clique ou arraste um arquivo .xlsx / .csv<br>Coluna A = ID · Coluna B = Rota<br>(Coluna C = Zona, opcional)</div>
+            </div>
+            <div class="box">
+              <div class="hint">Bipagem manual</div>
+              <div class="inline">
+                <input id="manual-input" class="field" type="text" placeholder="Digite o ID e tecle Enter" autocomplete="off">
+                <button class="btn btn-primary" id="btn-manual">OK</button>
+              </div>
+            </div>
+          </div>
+          <input type="file" id="file-input" class="hidden" accept=".xlsx,.xls,.csv">
+          <div class="listinfo" id="list-info">Nenhuma lista carregada.</div>
+          <div class="actions">
+            <button class="btn btn-ghost" id="btn-undo">Desfazer última bipagem</button>
+            <button class="btn btn-danger" id="btn-clear">Limpar sessão</button>
+            <button class="btn btn-danger" id="btn-droplist">Remover lista</button>
+          </div>
+        </div>
+
+        <!-- LISTAS -->
+        <div class="view" id="view-listas">
+          <div class="searchbar"><input id="q-listas" class="field" type="text" placeholder="Buscar ID ou rota…" autocomplete="off"></div>
+          <div class="counters">
+            <div class="cnt g"><div class="lab">Na lista</div><div class="val" id="c-in">0</div><div class="sub" id="c-in-sub">—</div></div>
+            <div class="cnt r"><div class="lab">Fora da lista</div><div class="val" id="c-out">0</div><div class="sub">IDs bipados que não constam</div></div>
+            <div class="cnt n"><div class="lab">Pendentes</div><div class="val" id="c-pend">0</div><div class="sub">Ainda não bipados</div></div>
+          </div>
+          <div class="cols">
+            <div class="col"><div class="col-h g"><span>Na lista</span><span id="h-in">0</span></div><div class="col-b" id="col-in"></div></div>
+            <div class="col"><div class="col-h r"><span>Fora da lista</span><span id="h-out">0</span></div><div class="col-b" id="col-out"></div></div>
+            <div class="col"><div class="col-h n"><span>Pendentes</span><span id="h-pend">0</span></div><div class="col-b" id="col-pend"></div></div>
+          </div>
+        </div>
+
+        <!-- ZONAS -->
+        <div class="view" id="view-zonas">
+          <h3 class="sec">Zona de bipagem atual</h3>
+          <div class="zones" id="zones"></div>
+          <label class="check">
+            <input type="checkbox" id="validate-zone">
+            <span><b>Validar zona pela planilha</b><br><span class="hint">Usa a coluna C como zona esperada. Bipar na zona errada gera "Zona incorreta" e o item continua pendente.</span></span>
+          </label>
+        </div>
+
+        <!-- DASHBOARD -->
+        <div class="view" id="view-dash">
+          <div class="kpis">
+            <div class="kpi b"><div class="l">Total de bipagens</div><div class="v" id="k-total">0</div></div>
+            <div class="kpi g"><div class="l">Na lista</div><div class="v" id="k-in">0</div></div>
+            <div class="kpi r"><div class="l">Fora da lista</div><div class="v" id="k-out">0</div></div>
+            <div class="kpi a"><div class="l">Duplicados</div><div class="v" id="k-dup">0</div></div>
+            <div class="kpi"><div class="l">Pendentes</div><div class="v" id="k-pend">0</div></div>
+            <div class="kpi g"><div class="l">Acuracidade</div><div class="v" id="k-acc">—</div></div>
+            <div class="kpi b"><div class="l">Bipagens / hora</div><div class="v" id="k-sph">—</div></div>
+            <div class="kpi"><div class="l">Progresso da lista</div><div class="v" id="k-prog">—</div></div>
+          </div>
+          <p class="hint">Acuracidade = bipagens corretas ÷ total de bipagens. Produtividade considera só o tempo ativo (pausas acima de 5 min não contam).</p>
+          <div class="actions"><button class="btn btn-primary" id="btn-export">Exportar relatório Excel</button></div>
+          <h3 class="sec">Andamento por rota</h3>
+          <div id="route-table"></div>
+        </div>
+
+        <!-- HISTÓRICO -->
+        <div class="view" id="view-log">
+          <div class="logbar">
+            <input id="q-log" class="field" type="text" placeholder="Buscar ID ou rota…" autocomplete="off">
+            <select id="log-filter" class="field">
+              <option value="all">Todos os status</option>
+              <option value="ok">Na lista</option>
+              <option value="missort">Fora da lista</option>
+              <option value="duplicate">Duplicados</option>
+              <option value="wrongzone">Zona incorreta</option>
+            </select>
+          </div>
+          <div id="log-list"></div>
+        </div>
+
+        <!-- PERFIL -->
+        <div class="view" id="view-perfil">
+          <h3 class="sec">Operador conectado</h3>
+          <div style="font-size:20px;font-weight:700" id="p-name">—</div>
+          <p class="hint" style="margin-top:6px" id="p-info"></p>
+          <div class="actions"><button class="btn btn-danger" id="btn-logout">Sair da conta</button></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ═══════════ ESTADO ═══════════ */
+const KEY = 'natefy_pro_v2', OLD_KEY = 'natefy_pro_desktop_v1';
+const IDLE_CAP = 5 * 60 * 1000;          // pausas maiores que isso não contam como tempo ativo
+const ZONES_DEFAULT = ['Buffered','Sorting','Fraude','Missort','Returns','Bulky'];
+
+let S = {
+  operator: null,
+  list: [],                 // [{id, route, zone}]
+  logs: [],                 // mais recente primeiro: {id, route, zone, status, op, ts}
+  zones: [...ZONES_DEFAULT],
+  activeZone: 'Sorting',
+  validateZone: false,
+  activeMs: 0, lastTs: null,
+  fileName: ''
+};
+let listMap = new Map();
+let ST = {};
+let currentTab = 'op';
+let audioCtx = null;
+
+const $ = id => document.getElementById(id);
+const norm = s => String(s == null ? '' : s).trim().toUpperCase();
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf = n => Number(n).toLocaleString('pt-BR');
+const fmtTime = ts => ts ? new Date(ts).toLocaleTimeString('pt-BR') : '';
+const fmtDT = ts => ts ? new Date(ts).toLocaleString('pt-BR') : '';
+
+/* ═══════════ PERSISTÊNCIA ═══════════ */
+let saveT = null;
+function save(){ clearTimeout(saveT); saveT = setTimeout(saveNow, 150); }
+function saveNow(){
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch(e){ toast('Memória do navegador cheia. Exporte o relatório e limpe a sessão.', true); }
+}
+window.addEventListener('beforeunload', saveNow);
+
+function load(){
+  let migrated = false;
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) S = { ...S, ...JSON.parse(raw) };
+    else {
+      const old = localStorage.getItem(OLD_KEY);
+      if (old) {
+        const o = JSON.parse(old);
+        S.operator = o.operator || null;
+        if (Array.isArray(o.zones) && o.zones.length) S.zones = o.zones;
+        S.activeZone = o.activeZone || S.activeZone;
+        S.list = (o.idsToFind || []).map(id => ({ id: norm(id), route: '', zone: '' })).filter(x => x.id);
+        S.logs = (o.logs || []).map(l => ({ id: norm(l.id), route: '', zone: l.zone || '', status: 'ok', op: o.operator || '', ts: Date.now() }));
+        migrated = true;
+      }
+    }
+  } catch(e) {}
+  rebuildListMap();
+  if (migrated) reclassifyAll();
+}
+
+function rebuildListMap(){ listMap = new Map(S.list.map(it => [it.id, it])); }
+
+/* ═══════════ CLASSIFICAÇÃO ═══════════ */
+function classify(id, found, zone, item){
+  if (found.has(id)) return 'duplicate';
+  if (S.list.length) {
+    if (!item) return 'missort';
+    if (S.validateZone && item.zone && norm(item.zone) !== norm(zone)) return 'wrongzone';
+  }
+  return 'ok';
+}
+
+// Reavalia todo o histórico (do mais antigo ao mais novo) com a lista atual
+function reclassifyAll(){
+  const found = new Set();
+  for (let i = S.logs.length - 1; i >= 0; i--) {
+    const l = S.logs[i], item = listMap.get(l.id);
+    l.status = classify(l.id, found, l.zone, item);
+    l.route = item ? item.route : '';
+    if (l.status === 'ok' || l.status === 'missort') found.add(l.id);
+  }
+}
+
+function compute(){
+  const foundSet = new Set(), firstScan = new Map();
+  let ok = 0, dup = 0, out = 0, wz = 0;
+  for (let i = S.logs.length - 1; i >= 0; i--) {
+    const l = S.logs[i];
+    if (l.status === 'ok') { foundSet.add(l.id); firstScan.set(l.id, l); ok++; }
+    else if (l.status === 'missort') { foundSet.add(l.id); firstScan.set(l.id, l); out++; }
+    else if (l.status === 'duplicate') dup++;
+    else if (l.status === 'wrongzone') wz++;
+  }
+  const pending = S.list.filter(it => !foundSet.has(it.id));
+  const total = S.logs.length;
+  ST = {
+    foundSet, firstScan, ok, dup, out, wz, total, pending,
+    inLogs: S.logs.filter(l => l.status === 'ok'),
+    outLogs: S.logs.filter(l => l.status === 'missort'),
+    matched: S.list.length ? S.list.length - pending.length : ok,
+    acc: total ? Math.round(ok / total * 100) : null
+  };
+}
+
+/* ═══════════ LEITOR (ZEBRA = TECLADO) ═══════════ */
+let buf = '', bufT = null;
+document.addEventListener('keydown', e => {
+  if (!S.operator) return;
+  const t = e.target, tag = t.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Enter') {
+    if (buf.length >= 2) {
+      e.preventDefault();               // evita que o Enter "clique" num botão focado
+      const code = buf; buf = ''; clearTimeout(bufT);
+      onScan(code);
+    } else buf = '';
+    return;
+  }
+  if (e.key.length === 1) {
+    buf += e.key;
+    clearTimeout(bufT);
+    bufT = setTimeout(() => { buf = ''; }, 150);
+  }
+});
+
+function onScan(raw){
+  const id = norm(raw);
+  if (!id) return;
+  const item = listMap.get(id), now = Date.now();
+  const status = classify(id, ST.foundSet, S.activeZone, item);
+
+  if (S.lastTs !== null) S.activeMs += Math.min(now - S.lastTs, IDLE_CAP);
+  S.lastTs = now;
+
+  const log = { id, route: item ? item.route : '', zone: S.activeZone, status, op: S.operator, ts: now };
+  const first = ST.firstScan.get(id);
+  S.logs.unshift(log);
+
+  playBeep(status);
+  showScan(log, item, first);
+  save();
+  refresh();
+}
+
+function scanManual(){
+  const inp = $('manual-input');
+  if (inp.value.trim()) { onScan(inp.value); inp.value = ''; }
+}
+
+/* ═══════════ CARTÃO DO LEITOR ═══════════ */
+function showScan(log, item, first){
+  const card = $('scan-card'), route = $('scan-route');
+  const hasList = S.list.length > 0;
+  if (!log) {
+    card.dataset.state = 'idle';
+    $('scan-status').textContent = 'Aguardando bipagem';
+    $('scan-id').textContent = '—';
+    route.textContent = '—'; route.classList.remove('small');
+    $('scan-note').textContent = 'Use o leitor Zebra a qualquer momento.';
+    return;
+  }
+  card.dataset.state = log.status;
+  $('scan-id').textContent = log.id;
+  let status, r = '—', small = false, note = '';
+  switch (log.status) {
+    case 'ok':
+      status = hasList ? 'Na lista' : 'Bipado';
+      if (hasList) { r = log.route || 'Sem rota na planilha'; small = !log.route; note = 'Zona ' + log.zone; }
+      else { small = true; note = 'Nenhuma lista carregada: bipagem apenas registrada.'; }
+      break;
+    case 'duplicate':
+      status = 'Já bipado'; r = log.route || '—'; small = !log.route;
+      note = first ? 'Primeira bipagem às ' + fmtTime(first.ts) : 'ID já bipado nesta sessão';
+      break;
+    case 'missort':
+      status = 'Fora da lista'; small = true; r = 'Sem rota'; note = 'Este ID não consta na lista carregada.';
+      break;
+    case 'wrongzone':
+      status = 'Zona incorreta'; r = log.route || '—'; small = !log.route;
+      note = 'Esperado: ' + (item ? item.zone : '?') + ' · Bipado em: ' + log.zone;
+      break;
+  }
+  $('scan-status').textContent = status;
+  route.textContent = r; route.classList.toggle('small', small);
+  $('scan-note').textContent = note;
+  const m = $('scan-main'); m.classList.remove('flash'); void m.offsetWidth; m.classList.add('flash');
+}
+
+/* ═══════════ ÁUDIO ═══════════ */
+function unlockAudio(){
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch(e) {}
+}
+document.addEventListener('pointerdown', unlockAudio, { passive: true });
+document.addEventListener('keydown', unlockAudio, { passive: true });
+
+function playBeep(status){
+  if (!audioCtx) return;
+  const tones = status === 'ok' ? [1000] : status === 'duplicate' ? [700, 700] : [420, 300];
+  tones.forEach((f, i) => {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.connect(g); g.connect(audioCtx.destination);
+    o.type = 'sine';
+    const t = audioCtx.currentTime + i * 0.14;
+    o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    o.start(t); o.stop(t + 0.13);
+  });
+}
+
+/* ═══════════ PLANILHA ═══════════ */
+function handleFile(file){
+  if (!file) return;
+  if (typeof XLSX === 'undefined') { toast('Biblioteca de planilhas indisponível (verifique a internet).', true); return; }
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+      applyRows(rows, file.name);
+    } catch(err) { toast('Não foi possível ler a planilha.', true); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function applyRows(rows, name){
+  let start = 0;
+  const first = rows[0] || [];
+  const h0 = norm(first[0]), h1 = norm(first[1]);
+  // Só ignora a primeira linha se ela for claramente um cabeçalho
+  if (/^(ID|IDS|CODIGO|CÓDIGO|PACOTE|ID PACOTE|ID DO PACOTE|SHIPMENT|SHIPMENT ID|PEDIDO)$/.test(h0) || /^(ROTA|ROTAS|ROUTE)$/.test(h1)) start = 1;
+
+  const map = new Map(); let dupes = 0;
+  for (let i = start; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const id = norm(r[0]);
+    if (!id) continue;
+    if (map.has(id)) { dupes++; continue; }
+    map.set(id, { id, route: String(r[1] == null ? '' : r[1]).trim(), zone: String(r[2] == null ? '' : r[2]).trim() });
+  }
+  if (!map.size) { toast('Nenhum ID encontrado na coluna A.', true); return; }
+
+  let keep = true;
+  if (S.logs.length) {
+    keep = confirm('Já existem ' + nf(S.logs.length) + ' bipagens nesta sessão.\n\nOK = manter e reavaliar com a nova lista\nCancelar = zerar as bipagens');
+    if (!keep) { S.logs = []; S.activeMs = 0; S.lastTs = null; showScan(null); }
+  }
+  S.list = [...map.values()];
+  S.fileName = name;
+  S.list.forEach(it => {
+    if (it.zone && !S.zones.some(z => norm(z) === norm(it.zone))) S.zones.push(it.zone);
+  });
+  rebuildListMap();
+  if (keep) reclassifyAll();
+  save(); renderZones(); refresh();
+  const routes = new Set(S.list.map(i => i.route).filter(Boolean)).size;
+  toast('Lista carregada: ' + nf(S.list.length) + ' IDs, ' + nf(routes) + ' rotas' + (dupes ? ' (' + nf(dupes) + ' duplicados ignorados)' : ''));
+}
+
+function exportXlsx(){
+  if (typeof XLSX === 'undefined') { toast('Biblioteca de planilhas indisponível (verifique a internet).', true); return; }
+  if (!S.logs.length && !S.list.length) { toast('Nenhum dado para exportar.', true); return; }
+  const chrono = [...S.logs].reverse();
+  const wb = XLSX.utils.book_new();
+  const resumo = [
+    ['Relatório de bipagem'], ['Gerado em', fmtDT(Date.now())], ['Operador', S.operator || ''],
+    ['Lista', S.fileName || '—'], [],
+    ['Total de bipagens', ST.total], ['Na lista', ST.matched], ['Fora da lista', ST.out],
+    ['Duplicados', ST.dup], ['Zona incorreta', ST.wz], ['Pendentes', ST.pending.length],
+    ['Itens na lista', S.list.length], ['Acuracidade', ST.acc == null ? '—' : ST.acc + '%']
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(resumo), 'Resumo');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(chrono.map(l => ({
+    'Data/Hora': fmtDT(l.ts), 'Operador': l.op || '', 'ID': l.id, 'Rota': l.route || '', 'Zona': l.zone, 'Status': statusLabel(l.status)
+  }))), 'Bipagens');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ST.pending.map(it => ({ 'ID': it.id, 'Rota': it.route, 'Zona': it.zone }))), 'Pendentes');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ST.outLogs.map(l => ({ 'ID': l.id, 'Zona': l.zone, 'Data/Hora': fmtDT(l.ts) }))), 'Fora da lista');
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  XLSX.writeFile(wb, 'Relatorio_Bipagem_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + '.xlsx');
+}
+
+function statusLabel(st){
+  if (st === 'ok') return S.list.length ? 'NA LISTA' : 'BIPADO';
+  return { duplicate: 'DUPLICADO', missort: 'FORA DA LISTA', wrongzone: 'ZONA INCORRETA' }[st] || st;
+}
+
+/* ═══════════ NAVEGAÇÃO / RENDER ═══════════ */
+function switchTab(name){
+  currentTab = name;
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+  renderView();
+}
+
+function refresh(){ compute(); renderHeader(); renderMini(); renderView(); }
+
+function renderHeader(){
+  $('top-zone').textContent = S.activeZone;
+  $('top-op').textContent = S.operator || '—';
+}
+
+function setCount(el, n){
+  const prev = Number(el.dataset.n == null ? n : el.dataset.n);
+  el.dataset.n = n;
+  cancelAnimationFrame(el._raf);
+  if (prev === n) { el.textContent = nf(n); return; }
+  const t0 = performance.now(), d = 260;
+  const step = t => {
+    const p = Math.min(1, (t - t0) / d);
+    el.textContent = nf(Math.round(prev + (n - prev) * p));
+    if (p < 1) el._raf = requestAnimationFrame(step);
+  };
+  el._raf = requestAnimationFrame(step);
+  el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+}
+
+function renderMini(){
+  setCount($('m-in'), ST.matched);
+  setCount($('m-out'), ST.out);
+  $('m-tot').textContent = S.list.length ? ' / ' + nf(S.list.length) : '';
+  $('m-bar').style.width = (S.list.length ? Math.round(ST.matched / S.list.length * 100) : 0) + '%';
+}
+
+function renderView(){
+  ({ op: renderOp, listas: renderListas, zonas: renderZones, dash: renderDash, log: renderLog, perfil: renderPerfil }[currentTab] || (() => {}))();
+}
+
+function renderOp(){
+  const el = $('list-info');
+  if (!S.list.length) { el.innerHTML = 'Nenhuma lista carregada. Importe uma planilha para conferir IDs e mostrar rotas.'; return; }
+  const routes = new Set(S.list.map(i => i.route).filter(Boolean)).size;
+  el.innerHTML = 'Lista ativa: <b>' + esc(S.fileName || 'planilha') + '</b> · <b>' + nf(S.list.length) + '</b> IDs · <b>' + nf(routes) + '</b> rotas';
+}
+
+function rowsHtml(arr, fn){
+  const MAX = 250;
+  const html = arr.slice(0, MAX).map(fn).join('');
+  const more = arr.length > MAX ? '<div class="more">+ ' + nf(arr.length - MAX) + ' itens. Use a busca para filtrar.</div>' : '';
+  return (html + more) || '<div class="empty">Nenhum item</div>';
+}
+
+function renderListas(){
+  setCount($('c-in'), ST.matched);
+  setCount($('c-out'), ST.out);
+  setCount($('c-pend'), ST.pending.length);
+  setCount($('h-in'), ST.matched);
+  setCount($('h-out'), ST.out);
+  setCount($('h-pend'), ST.pending.length);
+  $('c-in-sub').textContent = S.list.length ? 'de ' + nf(S.list.length) + ' itens da lista' : 'nenhuma lista carregada';
+
+  const q = norm($('q-listas').value);
+  const match = (id, route) => !q || id.includes(q) || norm(route).includes(q);
+  $('col-in').innerHTML = rowsHtml(ST.inLogs.filter(l => match(l.id, l.route)), l =>
+    '<div class="row g"><span class="rid">' + esc(l.id) + '</span><span class="rmeta"><span class="rroute">' + esc(l.route || '—') + '</span><span class="rtime">' + fmtTime(l.ts) + '</span></span></div>');
+  $('col-out').innerHTML = rowsHtml(ST.outLogs.filter(l => match(l.id, '')), l =>
+    '<div class="row r"><span class="rid">' + esc(l.id) + '</span><span class="rmeta"><span class="rtime">' + fmtTime(l.ts) + '</span></span></div>');
+  $('col-pend').innerHTML = rowsHtml(ST.pending.filter(it => match(it.id, it.route)), it =>
+    '<div class="row n"><span class="rid">' + esc(it.id) + '</span><span class="rmeta"><span class="rroute">' + esc(it.route || '—') + '</span></span></div>');
+}
+
+function renderZones(){
+  $('zones').innerHTML = S.zones.map(z =>
+    '<button class="btn ' + (S.activeZone === z ? 'btn-primary' : 'btn-ghost') + '" data-zone="' + esc(z) + '">' + esc(z) + '</button>').join('');
+  $('validate-zone').checked = !!S.validateZone;
+}
+
+function routeStats(){
+  const m = new Map();
+  for (const it of S.list) {
+    const k = it.route || '(sem rota)';
+    let r = m.get(k);
+    if (!r) { r = { route: k, total: 0, done: 0 }; m.set(k, r); }
+    r.total++;
+    if (ST.foundSet.has(it.id)) r.done++;
+  }
+  return [...m.values()].sort((a, b) => a.route.localeCompare(b.route, 'pt-BR', { numeric: true }));
+}
+
+function renderDash(){
+  $('k-total').textContent = nf(ST.total);
+  $('k-in').textContent = nf(ST.matched);
+  $('k-out').textContent = nf(ST.out);
+  $('k-dup').textContent = nf(ST.dup);
+  $('k-pend').textContent = nf(ST.pending.length);
+  $('k-acc').textContent = ST.acc == null ? '—' : ST.acc + '%';
+  $('k-sph').textContent = S.activeMs >= 60000 ? nf(Math.round(ST.total / (S.activeMs / 3600000))) : '—';
+  $('k-prog').textContent = S.list.length ? Math.round(ST.matched / S.list.length * 100) + '%' : '—';
+
+  const rs = routeStats();
+  if (!rs.length) { $('route-table').innerHTML = '<div class="empty">Carregue uma planilha com rotas para ver o andamento.</div>'; return; }
+  const MAX = 200;
+  $('route-table').innerHTML = '<table><thead><tr><th>Rota</th><th class="num">Bipados</th><th class="num">Pendentes</th><th>Andamento</th></tr></thead><tbody>' +
+    rs.slice(0, MAX).map(r => {
+      const pct = Math.round(r.done / r.total * 100), done = r.done === r.total;
+      return '<tr><td><b>' + esc(r.route) + '</b></td><td class="num">' + nf(r.done) + ' / ' + nf(r.total) + '</td><td class="num">' + nf(r.total - r.done) +
+        '</td><td><div class="bar ' + (done ? 'done' : '') + '"><i style="width:' + pct + '%"></i></div></td></tr>';
+    }).join('') + '</tbody></table>' + (rs.length > MAX ? '<div class="more">+ ' + (rs.length - MAX) + ' rotas</div>' : '');
+}
+
+function renderLog(){
+  const f = $('log-filter').value, q = norm($('q-log').value);
+  const rows = S.logs.filter(l => (f === 'all' || l.status === f) && (!q || l.id.includes(q) || norm(l.route).includes(q)));
+  $('log-list').innerHTML = rowsHtml(rows, l =>
+    '<div class="lrow"><span class="rid">' + esc(l.id) + '</span><span class="st st-' + l.status + '">' + statusLabel(l.status) + '</span>' +
+    (l.route ? '<span class="rroute" style="background:var(--bg)">' + esc(l.route) + '</span>' : '') +
+    '<span class="lmeta">' + esc(l.zone) + ' · ' + esc(l.op || '') + '<br>' + fmtTime(l.ts) + '</span></div>');
+}
+
+function renderPerfil(){
+  $('p-name').textContent = S.operator || '—';
+  $('p-info').textContent = nf(ST.total) + ' bipagens nesta sessão · zona atual: ' + S.activeZone;
+}
+
+/* ═══════════ AÇÕES ═══════════ */
+function selectZone(z){ S.activeZone = z; save(); renderZones(); renderHeader(); }
+
+function undoLast(){
+  if (!S.logs.length) { toast('Nada para desfazer.', true); return; }
+  const rem = S.logs.shift(), prev = S.logs[0];
+  if (prev) { S.activeMs = Math.max(0, S.activeMs - Math.min(rem.ts - prev.ts, IDLE_CAP)); S.lastTs = prev.ts; }
+  else { S.activeMs = 0; S.lastTs = null; }
+  save(); compute();
+  showScan(prev || null, prev ? listMap.get(prev.id) : null, prev ? ST.firstScan.get(prev.id) : null);
+  refresh();
+  toast('Bipagem ' + rem.id + ' desfeita.');
+}
+
+function clearSession(){
+  if (!confirm('Limpar todas as bipagens da sessão atual? A lista carregada será mantida.')) return;
+  S.logs = []; S.activeMs = 0; S.lastTs = null;
+  save(); showScan(null); refresh();
+}
+
+function dropList(){
+  if (!S.list.length) return;
+  if (!confirm('Remover a lista carregada? As bipagens serão mantidas, mas sem conferência.')) return;
+  S.list = []; S.fileName = '';
+  rebuildListMap(); reclassifyAll();
+  save(); refresh();
+}
+
+function doLogin(){
+  const v = $('op-input').value.trim();
+  if (!v) return;
+  S.operator = v; saveNow(); bootApp();
+}
+
+function logout(){
+  if (!confirm('Deseja sair da conta?')) return;
+  S.operator = null; saveNow(); location.reload();
+}
+
+function bootApp(){
+  $('login').classList.add('hidden');
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  renderZones(); showScan(null); refresh(); updateReader();
+}
+
+function updateReader(){
+  const a = document.activeElement;
+  const typing = !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT');
+  $('reader').classList.toggle('busy', typing);
+  $('reader-txt').textContent = typing ? 'Campo de texto ativo: clique fora para bipar' : 'Leitor Zebra pronto';
+}
+
+let toastT = null;
+function toast(msg, err){
+  const t = $('toast');
+  t.textContent = msg; t.classList.toggle('err', !!err); t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3500);
+}
+
+/* ═══════════ INICIALIZAÇÃO ═══════════ */
+document.addEventListener('DOMContentLoaded', () => {
+  load();
+  compute();
+
+  $('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) switchTab(b.dataset.tab); });
+  $('pill-zone').onclick = () => switchTab('zonas');
+  $('pill-op').onclick = () => switchTab('perfil');
+  $('zones').addEventListener('click', e => { const b = e.target.closest('[data-zone]'); if (b) selectZone(b.dataset.zone); });
+  $('validate-zone').onchange = e => { S.validateZone = e.target.checked; reclassifyAll(); save(); refresh(); e.target.blur(); };
+
+  $('btn-login').onclick = doLogin;
+  $('op-input').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+  $('btn-manual').onclick = scanManual;
+  $('manual-input').addEventListener('keydown', e => { if (e.key === 'Enter') scanManual(); });
+  $('btn-undo').onclick = undoLast;
+  $('btn-clear').onclick = clearSession;
+  $('btn-droplist').onclick = dropList;
+  $('btn-export').onclick = exportXlsx;
+  $('btn-logout').onclick = logout;
+
+  const fi = $('file-input'), drop = $('drop');
+  drop.onclick = () => fi.click();
+  fi.onchange = e => { handleFile(e.target.files[0]); e.target.value = ''; };   // limpa para permitir reimportar o mesmo arquivo
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => handleFile(e.dataTransfer.files[0]));
+
+  $('q-listas').addEventListener('input', renderListas);
+  $('q-log').addEventListener('input', renderLog);
+  $('log-filter').addEventListener('change', e => { renderLog(); e.target.blur(); });
+
+  document.addEventListener('focusin', updateReader);
+  document.addEventListener('focusout', () => setTimeout(updateReader, 0));
+
+  if (S.operator) bootApp(); else $('op-input').focus();
+});
+</script>
+</body>
+</html>
